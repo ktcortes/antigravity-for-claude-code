@@ -13,6 +13,11 @@ Claude conducts the judgement; Gemini does the heavy lifting — intelligent mod
 
 </div>
 
+> [!NOTE]
+> **Terms of Service & Authentication (`v0.32.2+`, behavior change from `v0.32.0–v0.32.1`):** Per [Antigravity Additional Terms §6](https://antigravity.google/terms) and the [Antigravity FAQ](https://antigravity.google/docs/faq) (retrieved `2026-12-01`), *"running the unmodified Antigravity harness through its supported interfaces—such as wrapping it with a third-party UI (e.g., via agent client protocol), calling it as a tool or subagent from another harness, using the Antigravity CLI in headless mode, or configuring it through supported customization and extension mechanisms...—is permitted."* Extracting OAuth tokens outside the official Antigravity runtime, modifying/bypassing the runtime or repurposing `agy` as a raw model proxy, and sharing/pooling/reselling entitlements remain prohibited; per the same FAQ/Terms, *"Violations may result in suspension of your Antigravity access with an appeal path for re-enablement. This will have no impact on your broader Google account."*
+>
+> Since `v0.32.2`, **Consumer OAuth works out of the box** (including personal Google AI Pro / Ultra) alongside **Google Cloud project OAuth** (`2. Use a Google Cloud project` — Pay As You Go or Gemini Enterprise), **Vertex AI ADC** (`AGY_ADC_AUTH=true`), **Gemini API key** (`{"modelProvider": "gemini"}` in `~/.gemini/antigravity-cli/settings.json` + `GEMINI_API_KEY`), and **Enterprise LLM Gateway**. Google Workspace users wanting Gemini 4 / Vertex billing should still choose `2. Use a Google Cloud project` or `AGY_ADC_AUTH=true` to avoid consumer starter quota. **Upgrading from `v0.32.0–v0.32.1` and want to keep blocking Consumer OAuth?** Set `AGY_BLOCK_CONSUMER_OAUTH=1` (`1|true|on`) to opt into the synchronous fail-closed guard (`exit 11`, `CONSUMER_OAUTH_BLOCKED`). For lightweight stateless Gemini API-key calls from Claude Code without Google Cloud setup, see the official [`google-gemini/gemini-api-cli`](https://github.com/google-gemini/gemini-api-cli).
+
 ---
 
 ## ⚡ Quick look
@@ -90,7 +95,31 @@ In Claude Code:
 /antigravity:setup        # verifies agy is installed + authenticated
 ```
 
-**Prerequisites:** the [Antigravity CLI](https://antigravity.google/docs/cli-using) (`agy`) installed & authenticated (`agy models` lists Gemini models), and Claude Code. For the same-bill cost benefit, run Claude Code on Vertex too.
+**Prerequisites:** the [Antigravity CLI](https://antigravity.google/docs/cli/using) (`agy`) installed and authenticated (personal Google OAuth, Google Cloud project, Vertex AI ADC, Gemini API key, or Enterprise LLM Gateway — see below), plus Claude Code. For the same-bill cost benefit, run Claude Code on Vertex too.
+
+### 🔐 Authentication & Terms guidance
+
+Per [Antigravity Additional Terms §6](https://antigravity.google/terms) and the [Antigravity FAQ](https://antigravity.google/docs/faq) (retrieved `2026-12-01`), running the unmodified Antigravity harness through its supported interfaces — including calling `agy -p` in headless mode as a tool or subagent from Claude Code — is permitted. Extracting/reusing Antigravity OAuth tokens directly inside third-party software outside the official `agy` runtime, modifying/bypassing the runtime or repurposing `agy` as a raw model proxy for an external agent loop or inference backend, and sharing/pooling/reselling individual entitlements across multiple users remain prohibited. Per the Terms & FAQ, violations may result in suspension of Antigravity access with an appeal path for re-enablement, with no impact on your broader Google account.
+
+| Auth route | Status with this plugin | How to configure |
+|---|---|---|
+| **Consumer OAuth** (Free, Google AI Pro / Ultra) | ✅ **Supported out of the box** ([Terms §6](https://antigravity.google/terms)) | Run `agy` and sign in via **`1. Google OAuth`** (permitted for unmodified `agy -p` as a subagent/tool; optional enterprise block via `AGY_BLOCK_CONSUMER_OAUTH=1`) |
+| **Google Cloud project OAuth** (Pay As You Go or Gemini Enterprise) | ✅ **Supported** ([GCP Service Terms](https://cloud.google.com/terms/service-terms)) | Run `agy` → `/logout` → **`2. Use a Google Cloud project`** → **`1. Continue with Google Cloud`** → PayGo or Gemini Enterprise Subscriptions (recommended for Google Workspace / Vertex billing) |
+| **Vertex AI ADC** (headless / VM / CI) | ✅ **Supported** ([GCP Service Terms](https://cloud.google.com/terms/service-terms)) | `gcloud auth application-default login` + `export AGY_ADC_AUTH=true GOOGLE_CLOUD_PROJECT=<id> GOOGLE_CLOUD_LOCATION=global` (`true`, `1`, or `on` — not `yes`) |
+| **Gemini API key** | ✅ **Supported** ([Gemini API Terms](https://ai.google.dev/gemini-api/terms)) | Add `{"modelProvider": "gemini"}` to `~/.gemini/antigravity-cli/settings.json` **and** `export GEMINI_API_KEY=<key>` ([install docs](https://antigravity.google/docs/install)) |
+| **Enterprise LLM Gateway** (MDM policy) | ✅ **Supported** ([Enterprise docs](https://antigravity.google/docs/enterprise)) | Configured by your organization's `admin_settings.json` |
+
+> **Two common traps (both checked by `/antigravity:setup` / `agy-doctor`):**
+> 1. **Google Workspace `1. Google OAuth` trap:** Signing in with a Google Workspace account via **`1. Google OAuth`** ("Continue with Google") still issues a consumer OAuth token (`"auth_method": "consumer"`), ignores `settings.json`'s `"gcp"` block at runtime, and resolves to starter quota (~6 models, no Gemini 4) ([FAQ](https://antigravity.google/docs/faq#can-i-use-antigravity-with-my-google-workspace-account)). Run `agy` → `/logout` and choose **`2. Use a Google Cloud project`** (or set `AGY_ADC_AUTH=true`) for Gemini 4 and Vertex AI billing.
+> 2. **Bare `GEMINI_API_KEY` trap:** Per [Antigravity CLI install docs](https://antigravity.google/docs/install), *"Only setting a `GEMINI_API_KEY` environment variable on its own has no effect"* — `agy` keeps using OAuth unless `~/.gemini/antigravity-cli/settings.json` also sets `"modelProvider": "gemini"`. Standard [Gemini API Additional Terms](https://ai.google.dev/gemini-api/terms) apply when routing via API key (Paid tier required in EEA/UK/CH and for non-training data handling; distillation, competing-model development, and leaked keys remain prohibited).
+>
+> **Optional enterprise policy guard (`AGY_BLOCK_CONSUMER_OAUTH=1`, `v0.32.2+`):** Consumer OAuth is allowed by default. Enterprise or team environments that want to require Google Cloud, Vertex AI ADC, Gemini API key, or Enterprise LLM Gateway auth can set `export AGY_BLOCK_CONSUMER_OAUTH=1` (accepted values: `1`, `true`, `on` — human-only env var, never a CLI flag, and env-var prefixes/unsets are blocked for the `antigravity-delegate` subagent by `hooks/validate-delegate-bash.sh`). When enabled, `agy-delegate`, `agy-handoff`, and `agy-job start` detect the active auth route without reading OS Keychain secrets (probing `python3` / `python` / `py -3` with a pure-POSIX shell fallback when Python is unavailable) and abort synchronously with **`exit 11`** (`CONSUMER_OAUTH_BLOCKED`, creating no background job) on high-confidence Consumer OAuth (`agy-doctor` fails and `hooks/check-agy.sh` emits a non-blocking stderr warning); ambiguous states warn in `agy-doctor` only and never false-block. A human-only shell override (`AGY_ALLOW_CONSUMER_OAUTH=1`) takes precedence if `AGY_BLOCK_CONSUMER_OAUTH=1` is inherited from a shared profile.
+
+### 🤝 Choosing between this plugin and official `gemini-api-cli`
+
+These two tools are **complementary**:
+- **Use official [`google-gemini/gemini-api-cli`](https://github.com/google-gemini/gemini-api-cli)** (Apache 2.0, single Go binary, `gemini-api install-skill --agent claude-code`) when you want lightweight, stateless Gemini API-key calls from Claude Code — especially multimodal generation/analysis (`image`, `tts`, `music`, `video`, `analyze`, `transcribe`) or managed Deep Research (`agent run --background`) with zero Google Cloud setup.
+- **Use `antigravity-for-claude-code`** (on personal Google AI Pro/Ultra Consumer OAuth, Google Cloud PayGo / Gemini Enterprise, Vertex AI ADC, Enterprise LLM Gateway, or `modelProvider: "gemini"` + `GEMINI_API_KEY`) when you want **full multi-file repository agent delegation** (`--dir`), test-gated `/antigravity:handoff`, internal subagent fan-out, `/antigravity:status` background jobs, Cloud Run debugging, Vertex AI Search grounding, trajectory/cost auditing (`agy-trace` / `agy-cost-compare`), and enterprise IAM/VPC/Gateway governance.
 
 **Platform support:** macOS, Linux, and **WSL** are the supported targets for headless delegation. **Native Windows (Git Bash/MSYS) is not recommended** — `agy -p` can hang with a 0-byte log when run without a real console (ConPTY); see [issue #6](https://github.com/yuting0624/antigravity-for-claude-code/issues/6). The wrapper now bounds this with a wall-clock guard (GNU `timeout`/`gtimeout`, returning a clean TIMEOUT instead of hanging), and `doctor` distinguishes a hang from an auth failure — but for reliable headless use, run from **WSL/macOS/Linux**.
 
@@ -103,13 +132,13 @@ In Claude Code:
 | command | what it does |
 |---|---|
 | `/antigravity:setup` | health check — `agy` installed + authenticated, scripts ready |
-| `/antigravity:delegate [--tier flash\|pro] <task>` | delegate a subtask to agy under cost discipline, then verify |
+| `/antigravity:delegate [--tier flash\|flash-lo\|pro] <task>` | delegate a subtask to agy under cost discipline, then verify |
 | `/antigravity:handoff [--dir <repo>] [--tests <files>] <requirement>` | hand a **whole** test-covered task to agy; Claude reads nothing, the wrapper runs the tests, allows one fix-up, and reports — 0.58× a solo run per passing task on the PR-replay benchmark (small tasks: more) |
 | `/antigravity:review [--adversarial]` | independent cross-model review of the current diff; Claude reconciles |
-| `/antigravity:research <topic>` | Claude-orchestrated deep research — agy does grounded web legwork, Claude verifies citations across ≥2 sources |
+| `/antigravity:research [--tier flash\|flash-lo\|pro] [--timeout 15m] <topic>` | Claude-orchestrated deep research — agy does grounded web legwork, Claude verifies citations across ≥2 sources |
 | `/antigravity:media <file> [focus] [--convert]` | understand audio / video / images — agy transcribes + analyzes, returns a **timestamped digest**; full transcript goes to a file, not your context |
 | `/antigravity:cloud-run-debug [--service <s>] [--region <r>] [--project <id>] [--since 1h] [--apply]` | diagnose a failing Cloud Run service — agy digests the error logs, Claude infers the root cause + fix; read-only by default (`--apply` writes to a branch) |
-| `/antigravity:status [id]` · `:result <id>` · `:cancel <id>` | manage background delegation jobs |
+| `/antigravity:status [id]` · `:result <id>` · `:cancel <id>` | manage background delegation jobs (`:cancel` terminates the full job process tree and marks `state=cancelled`) |
 | `/antigravity:migrate [--apply] [--include-repos]` | move an existing Claude Code setup onto agy — skills, CLAUDE.md, memory, MCP, plugins, permissions; dry-run by default, `--uninstall` reverses it |
 
 > Background jobs are for **interactive** sessions (fire-and-collect). In headless `claude -p` (one-shot), delegate **synchronously** — there's no later turn to collect a result.
@@ -187,35 +216,42 @@ scripts/agy-delegate.sh --tier pro --dir ./src "List every TODO with file:line"
 # bulk read -> digest-only reply (the biggest cost lever; wrapper warns on dump-sized replies)
 scripts/agy-delegate.sh --digest --dir . "Map the auth flow end to end"
 
-# write task: needs a grant — a permissions.allow write_file(<dir>) rule, or --yolo (run on a branch)
+# scoped read-only web / URL research (agy >= 1.4.10; sets agentMode="", allowNonWorkspaceAccess=false, request-review + read_url(*) without --yolo; disables 1.5.7+–1.5.16+ Auto mode)
+scripts/agy-delegate.sh --tier flash --read-only --allow-url "Web-search <X>. Give URLs + dates."
+
+# write task: explicit grants — permissions.allow write_file(<dir>), --mode accept-edits (agy >= 1.5.7, workspace writes only), --mode auto, or --yolo (run on a branch)
 scripts/agy-delegate.sh --yolo --dir ./app "Implement X per SPEC.md"
 
-# live web / Google search — and, since agy 1.1.28, any URL read — need --yolo (or a read_url(<target>) rule) headless
-scripts/agy-delegate.sh --tier pro --yolo "Web-search <X>. Give URLs + dates."
+# resume a specific conversation by ID (-r / --resume / --conversation) or the latest one (-c / --continue)
+scripts/agy-delegate.sh --tier pro -r <conversation-id> "Follow up on item 2"
+
+# reasoning effort override + structured JSON Schema output (agy >= 1.4.10 / 1.5.8)
+scripts/agy-delegate.sh --tier flash --effort xhigh --json-schema '{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"]}' "Summarize repo layout"
 
 # Vertex AI Search over internal data
 scripts/agy-delegate.sh --tier pro --yolo "List Vertex AI Search engines (list_engines)."
 
-# cross-model review / stdin / background job
-scripts/agy-delegate.sh --tier pro "Review for bugs, be skeptical: <paste>"
+# cross-model review / stdin / background job (cancel terminates the full job process tree)
+scripts/agy-delegate.sh --tier pro --read-only "Review for bugs, be skeptical: <paste>"
 cat big-prompt.txt | scripts/agy-delegate.sh -
-ID=$(scripts/agy-job.sh start --tier pro --dir . "big task"); scripts/agy-job.sh result "$ID"
+ID=$(scripts/agy-job.sh start --tier pro --dir . "big task"); scripts/agy-job.sh status "$ID"; scripts/agy-job.sh result "$ID"   # or: scripts/agy-job.sh cancel "$ID"
 ```
 
 | tier | model | use for |
 |------|-------|---------|
-| `flash` (default) | Gemini 3.8 Flash (High) | most bulk work |
-| `flash-lo` | Gemini 3.8 Flash (Low) | cheapest, trivial tasks |
-| `pro` | Gemini 4 Argon (High) | harder reasoning / cross-checks |
+| `flash` (default) | Gemini 4 Hydrogen (High) | most bulk work (~2.5× faster agentic throughput) |
+| `flash-lo` (`lite`) | Gemini 4 Hydrogen (Low) | cheapest, low-latency tasks |
+| `pro` | Gemini 4 Neon (High) | harder coding / reasoning / cross-checks (`Low`–`XHigh` effort) |
+| `neon` · `carbon` · `argon` · `flash-38` (aliases) | Gemini 4 Neon / Carbon / Argon (High) · Gemini 3.8 Flash (High) | explicit frontier overrides (`carbon`/`argon` at $2/$10 intro through 2026-11-30) or $0.75/$3.75 promo 3.8 Flash |
 
-**agy is multi-model.** Tiers default to Gemini, but you can use any model `agy models` lists
-(Claude / GPT on plans that expose them): pass `--model "<exact name>"`, or set it persistently
-via plugin options — `default_model`, or per-tier `tier_flash` / `tier_flash_lo` / `tier_pro`
+**agy is multi-model.** Tiers default to Gemini 4, but you can use any model `agy models` lists
+(Claude / GPT on plans that expose them): pass `--model "<exact name>"` (and optional `--effort low|medium|high|xhigh|max`), or set it persistently
+via plugin options — `default_model`, or per-tier `tier_flash` / `tier_flash_lo` / `tier_pro` / `tier_neon` / `tier_carbon`
 (in `~/.claude/settings.json` under `pluginConfigs["antigravity@antigravity-for-claude-code"].options`
 or via env `CLAUDE_PLUGIN_OPTION_*`). Keep the executor a *different, cheaper* model than the Claude
 conductor — that's what gives both the cost saving and the cross-model verification.
 
-> **The `flash` tiers moved to Gemini 3.8 Flash in 0.26.0** (3.7 in 0.24.0; 3.5 before that). 3.8, 3.7 and 3.6 carry *identical* list prices — $0.75 in / $3.75 out / $0.075 cached-in per 1M tokens — under promotional pricing that **ends 2026-12-31**, after which all three settle at $1.50 / $7.50 / $0.15 (3.5 is $1.50 / $9.00 / $0.15 throughout). Checked against two sources on 2026-09-03; [`prices.json`](prices.json) carries both sets. No quality claim is made here — the reason to move is currency at an unchanged list price, and this repo has retracted a model comparison before for being measured on a build where `--model` was ignored. An identical *per-token* price is not an identical *per-task* cost: thinking bills as output, nothing here has measured how much of it 3.8 does, so read the `AGY_USAGE` line. One quirk was measured while checking this release: under `--digest`, a prompt that gives agy nothing to inspect (a bare "reply OK" ping) makes 3.8 High run a *command* to find something to report — 6 of 7 runs here, which headless without a grant is exit 15 (3.7 High 0 of 3, 3.8 Medium 1 of 6, 3.8 High without `--digest` 0 of 2). Given a real task — a file behind `--dir`, or code pasted into the prompt — 3.8 High answered 6 of 6. Give it a task, or drop `--digest` for a ping. **If your plan does not serve 3.8 yet** (agy 1.1.25's release note lists it for `GEMINI_API_KEY` sign-in; `agy models` also lists it on the GCP-project sign-in this was measured on, but newer models can lag on enterprise plans) you find out immediately, not silently: `agy-doctor` warns that the tier model is absent from `agy models`, and a delegation exits **14** naming the fix. Remap with the `tier_flash` / `tier_flash_lo` options to anything `agy models` lists — `Gemini 3.7 Flash (High)` and `Gemini 3.6 Flash (High)` cost exactly the same. (agy 1.1.5 switched `agy models` to slugs like `gemini-3.8-flash-high`; both slugs and display names work with `--model`, and `doctor` matches either.)
+> **The default tiers run on the Gemini 4 family (measured manually on Linux via Vertex AI ADC, `AGY_ADC_AUTH=true`, on `agy 1.5.9`, `1.5.14`, and `1.5.16`):** `flash` / `flash-lo` (`lite`) use **Gemini 4 Hydrogen (High)** / **(Low)** ($1.50 in / $7.50 out / $0.075 cached-in per 1M tokens — standard non-promotional pricing with a 95% implicit prefix cache discount ≥ 4,096 tokens, plus `(XHigh)` via `--effort xhigh`), and `pro` (plus `--tier neon`) uses **Gemini 4 Neon (High)** ($3.00 in / $15.00 out / $0.15 cached-in per 1M global tokens, with `Low`/`Medium`/`High`/`XHigh` reasoning effort; per upstream Antigravity docs/changelog, offered on Google AI Pro and Ultra as well as Vertex AI, Gemini Enterprise, and Gemini API — `agy 1.5.12+` API key, `1.5.13+` ADC/Gateway; consumer AI Pro/Ultra, API-key, and Gateway routes not re-measured here). `--tier carbon` and `--tier argon` target **Gemini 4 Carbon (High)** and **Gemini 4 Argon (High)** ($2.00 / $10.00 / $0.10 introductory through **2026-11-30**, settling at $4.00 / $20.00 / $0.20 standard from **2026-12-01**; [`prices.json`](prices.json) carries both sets alongside `Gemini 3.8 Flash`'s $0.75 / $3.75 promotional rate through **2026-12-31**, accessible via `--tier flash-38`). When `tier_flash`, `tier_flash_lo`, or `tier_pro` is **unremapped** and your active plan or CLI version does not expose the primary Gemini 4 model (for example `agy 1.5.9` under `AGY_ADC_AUTH=true` as measured here, free/starter consumer plans, or Google Workspace accounts signed in via `1. Google OAuth` instead of `2. Use a Google Cloud project` — see **Authentication & Terms guidance** above and [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md)), `agy-delegate` resolves an entitled fallback in **two layers**: first, it parses the `Available models:` list from `agy`'s error output to jump directly to the first entitled fallback in a single retry (`pro`: Neon → Carbon → Argon → 3.1 Pro → 3.1 Pro High/Low → Hydrogen → 3.8 Flash, capping `xhigh` to `High` on Carbon/Argon/Flash; `flash`: Hydrogen → 3.8 Flash → 3.7 Flash → 3.5 Flash; `flash-lo`: Hydrogen Low → 3.8 Flash Low → 3.5 Flash Lite → 3.1 Flash Lite); second, it caches the resolved model for 6 hours in `~/.cache/antigravity-claude/tier-models-v1.tsv` (keyed by `agy` binary stat + auth fingerprint, and pre-seeded by `agy-doctor`) so subsequent calls hit the entitled model on attempt #1 with zero retry delay. Check `AGY_USAGE.model` on stderr for the model that actually ran. (Note: on `Gemini 3.8 Flash (High)` under `--digest`, a bare "reply OK" ping with nothing to inspect was measured to run a command 6 of 7 times — exit 15 headless without a grant; give it a real task or drop `--digest` for a ping. Both slugs and display names work with `--model`, and `doctor` matches either.)
 
 </details>
 
@@ -229,7 +265,7 @@ Delegation doesn't save money by itself — these do (also in the skill):
 3. **Batch** — one big delegation beats many round-trips.
 4. **Review the diff, not the whole tree.**
 
-`scripts/measure-session.py <session-id>` prints the COST-WEIGHTED + est. USD breakdown for a session (Claude side; Gemini side priced separately). `scripts/agy-cost-compare.sh` shows the per-token gap for a task — **estimates from char-count, so verify `prices.json` first.**
+`scripts/measure-session.py <session-id>` prints the COST-WEIGHTED + est. USD breakdown for a session (Claude side; Gemini side priced separately). `scripts/agy-cost-compare.sh` shows the per-token gap for a task — **using exact `AGY_USAGE` token counts (including additive `cache_read`) on `agy ≥ 1.1.8` and falling back to char-count estimates on older plain-text runs; verify `prices.json` first.**
 
 **Running a PoC in your org?** [`docs/POC-PLAYBOOK.md`](docs/POC-PLAYBOOK.md) is the step-by-step method — quality gate first, baseline, one lever at a time, break-even reporting, and org-level rollout/enforcement (incl. Windows/WSL requirements).
 
@@ -249,19 +285,19 @@ Delegation doesn't save money by itself — these do (also in the skill):
 
 **Known limits (agy v1.0.x)**
 - `-p`/`--print` **takes the prompt as its value** and must come last — the wrapper handles this.
-- `--print` drops stdout on a non-TTY unless stdin is detached (handled via `< /dev/null`). **Structured output arrived in agy 1.1.8** (`--output-format json`): the wrapper now uses it internally on ≥1.1.8 to classify failures from the structured error and to report the executor's real token usage (incl. `cache_read`) as an `AGY_USAGE` line on stderr — stdout is unchanged. Since 0.28.0 that line also names the **model** that ran and the **tier** it was picked from (empty for an explicit `--model`), plus agy's own `duration_seconds` / `num_turns` (1.2.x; 0 on older agy), so a usage log prices itself per tier. Older agy falls back to plain text (toggle with the `structured_output` option). **If you're measuring, set `AGY_USAGE_LOG=/path`** (or the `usage_log` option): stderr is easily lost — `2>&1 | tail -N`, the natural way to keep Claude's context lean, keeps the digest and drops the usage line.
+- `--print` drops stdout on a non-TTY unless stdin is detached (handled via `< /dev/null` up to 64 KB, or via a rewindable temp file `< "$PROMPTF"` without `-p` above 64 KB to avoid Linux `E2BIG`; measured on `agy 1.4.8` and `1.5.9` with `--output-format json`). **Structured output arrived in agy 1.1.8** (`--output-format json`): the wrapper now uses it internally on ≥1.1.8 to classify failures from the structured error and to report the executor's real token usage (incl. `cache_read`) as an `AGY_USAGE` line on stderr — stdout is unchanged. Since 0.28.0 that line also names the **model** that ran and the **tier** it was picked from (empty for an explicit `--model`), plus agy's own `duration_seconds` / `num_turns` (1.2.x; 0 on older agy), so a usage log prices itself per tier. Older agy falls back to plain text (toggle with the `structured_output` option). **If you're measuring, set `AGY_USAGE_LOG=/path`** (or the `usage_log` option): stderr is easily lost — `2>&1 | tail -N`, the natural way to keep Claude's context lean, keeps the digest and drops the usage line.
 - **Pipe hang and empty-output semantics moved upstream.** agy 1.1.24 fixed the cause of the issue-#37 hang (its MCP children kept the caller's pipes open); the wrapper keeps routing agy's output through files, which costs nothing and still covers older builds. Since agy 1.1.18 a dropped agent stream exits non-zero instead of rc 0 + empty, so the wrapper's exit `3` now means agy genuinely returned nothing (from agy's changelog; not reproduced here).
-- **An expired `--print-timeout` is no longer a failure on agy's side (1.1.28).** agy returns the partial reply with rc 0 and one stderr line (`[agy] print timeout after 5s with turn in progress; returning partial output`, measured on 1.2.0) and reports no usage for the turn. The wrapper prints that partial reply and still exits `12`, so a truncated answer never passes as a finished one; `--continue` resumes the conversation.
+- **An expired `--print-timeout` returns a partial reply (1.1.28+).** On agy 1.1.28–1.4.x, agy returns the partial reply with rc 0 and `[agy] print timeout after ...` on stderr; on agy 1.5.0+ (reported on 1.5.1 in [#115](https://github.com/yuting0624/antigravity-for-claude-code/issues/115), measured on 1.5.9), agy exits `3` with `finished_reason: "print_timeout"` in the JSON envelope and `AGY_ERROR` `"reason":"print_timeout"` on stderr (for both mid-turn and background-task wait timeouts). Either way, the wrapper prints any partial reply on stdout and exits `12` (`TIMEOUT`), so a truncated answer never passes as a finished one and never misreports as `AGY_FAILED`; `--continue` resumes the conversation.
 - **The executor's trajectory is auditable.** Every agy run writes a step-by-step `transcript.jsonl`, and the `conversationId` in `AGY_USAGE` joins it to the cost 1:1. `agy-trace --audit <id>` (or `--audit --last`) shows step-type counts and every non-zero exit — a delegation can report SUCCESS while commands inside it failed. The command **strings** are recorded nowhere, so to attribute a filesystem change you must diff the tree.
-- **Two write grants, and the narrow one is not `--yolo`.** Headless agy's
-  no-permission behavior has shifted every few releases (describe-only pre-1.1.0 ·
+- **Write grants, `Auto` mode (`1.5.7+`–`1.5.16+`), and `--read-only`.** On **`agy 1.5.7+`** when the OS terminal sandbox is active, unflagged `agy` defaults to **`Auto` mode**, which auto-approves in-workspace file edits and vetted/sandboxed commands (`1.5.7+`), outside-workspace `read_file` (`1.5.14+`), and outside-workspace VCS-repository or additive `write_file`/`edit_file` (`1.5.16+`) — pass **`--read-only`** (sets `agentMode: ""`, `allowNonWorkspaceAccess: false`, `toolPermission: "request-review"`, `ask: ["write_file(*)","command(*)"]`; incompatible with `--yolo`, `--settings`, or `--mode accept-edits|auto`) whenever a run must stay strictly workspace read-only, or **`--mode accept-edits`** (`1.5.7+`) to restrict edits to `--dir`/`--add-dir` with shell commands denied. Prior to `1.5.7` (and whenever `Auto` mode is off or `--read-only` / `request-review` is active), headless agy's
+  no-permission behavior shifted every few releases (describe-only pre-1.1.0 ·
   scratch-divert 1.1.0–1.1.2 · soft-deny 1.1.3+ · **hard error by 1.1.13** · soft again
   from **1.1.20**, measured on 1.1.25: rc 0, empty output, the `auto-denied` notice on
-  stderr). An ungranted write always **leaves your workspace untouched**; what changed is
+  stderr). Without `Auto` mode, an ungranted write **leaves your workspace untouched**; what changed is
   how the run admits it — a stderr notice from 1.1.3, a failed run on 1.1.13–1.1.19, the
   notice again since 1.1.20
   ([#10](https://github.com/yuting0624/antigravity-for-claude-code/issues/10)). Two things
-  grant it:
+  grant broader tool access explicitly:
   
   - **`permissions.allow` in `~/.gemini/antigravity-cli/settings.json`** — a
     `write_file(<dir>)` entry allows writes **recursively beneath `<dir>`** and needs no
@@ -299,10 +335,10 @@ Delegation doesn't save money by itself — these do (also in the skill):
 .claude-plugin/   plugin (+ userConfig: default_tier, timeout, coding_policy) + marketplace manifests
 skills/antigravity/SKILL.md   WHEN + HOW Claude collaborates with agy
 agents/           antigravity-delegate subagent (file work runs on Gemini, not Claude)
-commands/         slash commands (delegate, review, research, media, cloud-run-debug, setup, status, result, cancel)
-hooks/            SessionStart: agy health check + auto-inject the cost-aware policy
-bin/              PATH shims (bare names): agy-delegate · agy-job · agy-cost-compare · agy-doctor · cloud-debug · agy-trace · agy-media · measure-session · agy-migrate
-scripts/          agy-delegate · agy-job · agy-cost-compare · cloud-debug · agy-trace · agy-media · measure-session · doctor · agy-migrate
+commands/         slash commands (delegate, handoff, review, research, media, cloud-run-debug, setup, status, result, cancel, migrate)
+hooks/            SessionStart: agy health & optional Consumer OAuth policy check + auto-inject the cost-aware policy
+bin/              PATH shims (bare names): agy-delegate · agy-handoff · agy-job · agy-cost-compare · agy-doctor · cloud-debug · agy-trace · agy-media · measure-session · agy-migrate
+scripts/          agy-delegate · agy-handoff · agy-job · agy-cost-compare · cloud-debug · agy-trace · agy-media · measure-session · doctor · agy-migrate · lib/ (plugin-options, auth-check)
 docs/             AB-RESULTS (measured A/B) · POC-PLAYBOOK · TROUBLESHOOTING · DEMO-KIT
 prices.json       Vertex rate config (verify before quoting)
 ```
